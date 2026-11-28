@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Londres en bici">
+<meta name="theme-color" content="#E30613">
+<title>Londres en bici · 28 nov</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: practical travel companion, confident, readable at a glance on a bike stop
+   IDEA: a London cycle-hire day ticket + route map
+   PICTURE: the live map itself, route red (bike) / dashed blue (walk)
+   COLOUR and TYPE: Santander red, ink navy, white; Archivo headings, Inter body
+   LAYOUT: full-screen map, floating stats, bottom sheet itinerary (side panel on desktop) */
+:root{--red:#E30613;--ink:#14213d;--muted:#5b6474;--bg:#fff;--card:#fff;--line:#e6e8ee;--walk:#364fc7;--ok:#2b8a3e;
+ --sa-top:env(safe-area-inset-top,0px);--sa-bot:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#e9ecef;color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;margin:0;line-height:1.1}
+button{font:inherit;cursor:pointer}
+#map{position:fixed;inset:0;z-index:1}
+.top{position:fixed;z-index:500;top:calc(var(--sa-top) + 10px);left:10px;right:10px;display:flex;gap:8px;align-items:flex-start;pointer-events:none}
+.brand{pointer-events:auto;background:var(--ink);color:#fff;border-radius:14px;padding:9px 12px;box-shadow:0 4px 18px #0003;max-width:100%}
+.brand h1{font-size:16px;font-weight:800;letter-spacing:-.2px}
+.brand h1 b{color:#ff6b6b}
+.stats{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:5px;font-size:12px;color:#cfd6e6}
+.stats strong{color:#fff;font-weight:600}
+.fabs{position:fixed;z-index:500;right:10px;top:calc(var(--sa-top) + 96px);display:flex;flex-direction:column;gap:8px}
+.fab{width:46px;height:46px;border-radius:50%;border:0;background:#fff;color:var(--ink);box-shadow:0 3px 12px #0003;display:grid;place-items:center}
+.fab.on{background:var(--walk);color:#fff}
+.fab svg{width:22px;height:22px}
+/* bottom sheet */
+.sheet{position:fixed;z-index:600;left:0;right:0;bottom:0;background:var(--bg);border-radius:20px 20px 0 0;box-shadow:0 -6px 24px #0002;
+ display:flex;flex-direction:column;max-height:calc(100% - var(--sa-top) - 70px);height:var(--h,190px);transition:height .25s ease;padding-bottom:var(--sa-bot)}
+.sheet.open{--h:72vh}
+.grab{border:0;background:none;width:100%;padding:8px 0 2px;display:grid;place-items:center}
+.grab i{width:42px;height:5px;border-radius:3px;background:#cfd3db}
+.next{display:flex;gap:10px;align-items:center;padding:4px 14px 10px;border-bottom:1px solid var(--line)}
+.next .lbl{font-size:12px;color:var(--muted)}
+.next h2{font-size:18px}
+.go{margin-left:auto;flex:none;border:0;background:var(--red);color:#fff;border-radius:12px;padding:11px 14px;font-weight:700;display:flex;gap:6px;align-items:center;min-height:44px}
+.go svg{width:18px;height:18px}
+.prog{height:4px;background:var(--line);margin:0 14px 0;border-radius:2px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--ok);width:0;transition:width .3s}
+.list{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 0 18px;flex:1}
+.stop{display:flex;gap:10px;padding:10px 14px;align-items:flex-start;border:0;background:none;width:100%;text-align:left;color:inherit}
+.stop:active{background:#f3f4f7}
+.pin{flex:none;width:32px;height:32px;border-radius:50%;color:#fff;font:800 14px Archivo,sans-serif;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 1px 4px #0004}
+.stop.done .pin{background:var(--ok)!important}
+.stop.done h3{text-decoration:line-through;color:var(--muted)}
+.stop h3{font-size:15.5px;font-weight:700}
+.stop .meta{font-size:12.5px;color:var(--muted)}
+.t{margin-left:auto;text-align:right;flex:none;font-variant-numeric:tabular-nums}
+.t b{display:block;font:700 16px Archivo,sans-serif}
+.t span{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.legrow{display:flex;gap:8px;align-items:center;padding:0 14px 0 28px;font-size:12px;color:var(--muted)}
+.legrow .bar{width:3px;height:22px;border-radius:2px;background:var(--red)}
+.legrow .bar.w{background:repeating-linear-gradient(var(--walk) 0 4px,transparent 4px 7px)}
+.legrow span{white-space:nowrap}
+.info{margin:10px 14px 0;padding:12px;border-radius:14px;background:#f6f7f9;font-size:13px}
+.info h3{font-size:14px;margin-bottom:6px}
+.info ul{margin:0;padding-left:18px}.info li{margin:3px 0}
+.warn{background:#fff4e6}
+.src{font-size:11.5px;color:var(--muted);margin:10px 14px 0}
+.src a{color:var(--muted)}
+/* card */
+.card{position:fixed;z-index:700;left:0;right:0;bottom:0;max-height:88%;background:var(--card);border-radius:20px 20px 0 0;box-shadow:0 -8px 30px #0004;
+ transform:translateY(105%);visibility:hidden;transition:transform .25s ease,visibility .25s;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:calc(var(--sa-bot) + 14px)}
+.card.show{transform:none;visibility:visible}
+.photo{position:relative;height:190px;background:linear-gradient(135deg,var(--c,#14213d),#0b1324);border-radius:20px 20px 0 0;overflow:hidden}
+.photo img{width:100%;height:100%;object-fit:cover;display:block}
+.photo .num{position:absolute;left:14px;bottom:12px;width:40px;height:40px;border-radius:50%;background:var(--c);color:#fff;font:800 18px Archivo,Inter,sans-serif;display:grid;place-items:center;border:3px solid #fff}
+.photo .credit{position:absolute;right:8px;bottom:6px;font-size:10px;color:#fff;background:#0007;padding:1px 6px;border-radius:6px}
+.x{position:absolute;right:10px;top:10px;width:40px;height:40px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:22px;line-height:1}
+.cb{padding:14px 16px 0}
+.cb h2{font-size:24px;font-weight:800}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;color:#fff;background:var(--c);border-radius:6px;padding:2px 7px;margin:6px 0 2px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.grid div{background:#f4f5f8;border-radius:12px;padding:8px}
+.grid small{display:block;font-size:11px;color:var(--muted)}
+.grid b{font:700 16px Archivo,Inter,sans-serif;white-space:nowrap}
+.cb p{margin:8px 0}
+.addr{font-size:13.5px;color:var(--muted)}
+.how{font-size:13px;background:#f4f5f8;border-radius:12px;padding:10px 12px;margin:10px 0}
+.how div{display:flex;gap:8px;align-items:center;margin:3px 0}
+.dot{width:10px;height:10px;border-radius:50%;flex:none;background:var(--red)}.dot.w{background:var(--walk)}
+.dock{font-size:13px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
+.dock b{color:var(--red)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btn{flex:1 1 140px;min-height:46px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;padding:0 12px}
+.btn.alt{background:#eef0f4;color:var(--ink)}
+.btn.ok{background:var(--ok)}
+.btn svg{width:18px;height:18px}
+/* markers */
+.mk{width:34px;height:34px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);display:grid;place-items:center;border:2.5px solid #fff;box-shadow:0 2px 6px #0006}
+.mk span{transform:rotate(45deg);color:#fff;font:800 14px Archivo,sans-serif}
+.mk.done{background:var(--ok)!important}
+.mk.next{outline:3px solid #ffd43b;outline-offset:1px}
+.dk{width:20px;height:20px;border-radius:5px;background:#fff;border:2px solid var(--red);color:var(--red);font:800 11px Archivo,Inter,sans-serif;display:grid;place-items:center}
+.me{width:16px;height:16px;border-radius:50%;background:#228be6;border:3px solid #fff;box-shadow:0 0 0 6px #228be633}
+.leaflet-control-attribution{font-size:10px}
+.leaflet-top.leaflet-right{top:calc(var(--sa-top) + 290px)}
+.toast{position:fixed;z-index:800;left:50%;top:calc(var(--sa-top) + 80px);transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%}
+.toast.show{opacity:1}
+@media(min-width:900px){
+ .sheet{left:10px;right:auto;top:calc(var(--sa-top) + 92px);bottom:10px;width:390px;height:auto!important;max-height:none;border-radius:18px}
+ .grab{display:none}
+ .card{left:410px;right:auto;width:400px;bottom:10px;border-radius:18px;max-height:calc(100% - 110px)}
+ .card.show{transform:none}.card:not(.show){transform:translateY(120%)}
+}
+@media(prefers-reduced-motion:reduce){.sheet,.card,.prog i{transition:none}}
+</style>
+</head>
+<body>
+<div id="map" role="application" aria-label="Mapa de la ruta"></div>
+
+<div class="top">
+  <div class="brand">
+    <h1>Londres en <b>bici</b> · sáb 28 nov</h1>
+    <div class="stats" id="stats"></div>
+  </div>
+</div>
+
+<div class="fabs">
+  <button class="fab" id="btnLoc" aria-label="Centrar en mi ubicación" title="Mi ubicación">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  <button class="fab" id="btnFit" aria-label="Ver toda la ruta" title="Toda la ruta">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+
+<section class="sheet" id="sheet" aria-label="Itinerario">
+  <button class="grab" id="grab" aria-label="Mostrar u ocultar itinerario"><i></i></button>
+  <div class="next">
+    <div><div class="lbl" id="nextLbl">Siguiente parada</div><h2 id="nextName">—</h2></div>
+    <button class="go" id="btnNext"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 11 21 3l-8 18-2-8z"/></svg>Ir</button>
+  </div>
+  <div class="prog"><i id="progBar"></i></div>
+  <div class="list" id="list"></div>
+</section>
+
+<article class="card" id="card" aria-live="polite"></article>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const R = {"docks":{"bell":{"id":"BikePoints_182","name":"Bell Street, Marylebone","lat":51.522029,"lng":-0.165842,"docks":18},"camden":{"id":"BikePoints_457","name":"Castlehaven Road, Camden Town","lat":51.542138,"lng":-0.145393,"docks":29,"alt":"Hawley Crescent (BikePoints_713) o Arlington Road (BikePoints_545)"},"primrose":{"id":"BikePoints_329","name":"Prince Albert Road, The Regent's Park","lat":51.535892,"lng":-0.160854,"docks":24,"alt":"London Zoo, The Regent's Park (BikePoints_271)"},"hyde":{"id":"BikePoints_153","name":"Bayswater Road, Hyde Park","lat":51.511933,"lng":-0.174411,"docks":27},"buck":{"id":"BikePoints_646","name":"Buckingham Gate, Westminster","lat":51.498865,"lng":-0.137424,"docks":16},"eye":{"id":"BikePoints_672","name":"Chicheley Street, South Bank","lat":51.502698,"lng":-0.116747,"docks":24,"alt":"Concert Hall Approach, South Bank (BikePoints_336)"},"borough":{"id":"BikePoints_194","name":"Hop Exchange, The Borough","lat":51.504627,"lng":-0.091773,"docks":56,"alt":"Park Street, Bankside (BikePoints_10)"},"tower":{"id":"BikePoints_130","name":"Tower Gardens, Tower","lat":51.509506,"lng":-0.075459,"docks":24}},"segments":[{"key":"B1","mode":"bike","dist":3447.3,"dur":1137.4,"poly":"y{myHrk_@g@cC?AHECIg@`@i@`@EKSeAGUSmAEYUPy@l@YROJEBOHQJID]LYLyAh@A?GBC@C@MDUJC@KDIDA@MJIHEDMLKNW\\OREFEFEDEBIDKDIBYHGDGHEJAJAFCDCFMNMLSTi@v@g@r@A@AAAAAAAACCKQCGCGIS]_AMQEDcAxAK@CBSLEDEHMLCBC?GFABGGA@On@YU@CTR?Ck@i@q@m@c@QOMCCKIUU]c@e@e@i@Yc@W[Ii@CaAEcBEUA_@Cy@Cm@CSAUEMEMEMIQMs@m@c@e@SEGEEEKOKEcAu@gA{@uAsAEAm@w@g@{@[cACKGSM]CCISK_@YeAq@mCUcAKg@e@oCWaBWeBIa@UuASoA_@}Bg@kDm@wDQgAQiBMiBOcB]cEQsBAMKmAASCECEGECCEC??CA[C[Cm@CmAWo@c@m@g@aA_A_@e@a@g@[c@Wg@Q_@CGKMEEc@cAACEGCCEMSw@K]Ig@Gg@AWAQ?IAKEc@AGGQAKKgAIgAAOEWG[Ms@Mo@CSACJ}@?C?EAMGUCEe@qAEU@SCGCGCECFWd@A@EHIJc@v@GHIHGBE?IES_@k@y@AJCDLN"},{"key":"W1","mode":"walk","dist":2045.7,"dur":1636.7,"poly":"kyqyHvk[f@r@HPBJDCF?DCD@@B@B@B@@@BLT?@Pl@C@Zz@BCFGROCZ@H@Dz@i@BCLn@Lr@FZDV@NHfAJfA@JFP@FDb@@J?H@P@VFf@Hf@J\\Rv@DLBBDF@Bb@bADDCHAHAHY`ADFWx@AHDFB@n@x@TXxAhB@F?FHHB@h@d@bAx@t@XZHF@B?H@Ah@Ct@A`@Cn@Cn@Ef@C^E`@Gf@Gh@G\\Ot@DCFCDCDTDh@KRkAvNYrAAHCFIZUz@Sr@Qh@Sj@Yl@ITIX?^@j@@`@HF?E@EBCB?C?CBAD?D?DBDBDDBAL?VBNBPBLDLBHHFHFLBFBtA@\\BlAkAz@{@@?\\_@~@_ABCPSRWl@q@n@w@DEBEFIHODOFUFQJGBABPJGJEN`AD\\@DNx@r@xD"},{"key":"B2","mode":"bike","dist":3795.1,"dur":1283.2,"poly":"erpyHfl^BJbAbFh@tBZdAh@dBA@GHHTJTDFBJ\\v@HPLVJP^l@DFh@p@h@p@d@n@NLLNLJJHTNDDd@ZRLf@Vn@ZlB`Av@^j@Pf@TVLNHJDNLXRHAD?JDt@XVFB@PBP?H?B?TENINI\\QDL@Dj@dBBDVr@`@fAFR`@fAFL@DBBnAhDf@rA`BnE`@hAdBrEBFBBDHRm@Pa@r@sBRi@BIRo@DI@EJ]PRFJFFHJl@v@BBpA|AlAzAn@v@LPx@dAf@j@BEBIPa@x@oBVo@P_@JWLYTi@Rg@Vi@b@eAHMDG\\i@LS~@uAV_@JMh@u@RQZ[VU@DbApCBJRh@L`@Rf@@DDJZc@Zc@LOHKHM@ADIHK`@k@\\o@JOT_@l@eAXi@BEDGLEPYDE`@s@DG^m@H@JSBD@BlCxFFJDHtAtC~@pBf@}@@A??p@kANUHMNYZg@LUfAeBHMDEB?J?^JH@?LAZ?T@T@VDXFZHZHTDFFNf@bAf@bAb@`AbBpDFLJTf@dARb@r@|ABJFNJPDHBFHLHLDDHBDb@n@zAh@hA@BDGZe@Xg@R]R[BFHGDJFLBFHL"},{"key":"W2","mode":"walk","dist":582.4,"dur":470.4,"poly":"w|kyHjaa@IMCGBCN[@DF?JCH?@A?IBA^MFE@FDTPnAXvBhAK?H?B@D~@MDn@LN`@Ga@FMOEo@_ALAE?C?IiAJYwBQoAEUAGGD_@LC@?HA@I?KBG?AEOZCBBFHL"},{"key":"B3","mode":"bike","dist":4027.3,"dur":1473.6,"poly":"w|kyHjaa@IMCGBCN[AGAEJQAIA_@Da@CSCw@MsC?KAOC[FGBABA@AB?@?JAJ?BAF@FBDBLCHB@@DF?@BBBFDHDLLNHFLDH@HAHEFQNe@Ps@^oA^_AZw@N[RUPOPKXI\\ElEWdCM`@Cv@ERCLAJ?DBF@LHHFPNLNTXPVRZHNDJBD@FBH@JCPCNGZG`@GXCP?H?J@FBFDFJJhDfCHDJBJBN@D@N?VFXJBK@C@IBIFSHMTe@Do@KQIIa@a@AYAi@?s@@UDWVuAN_AHo@BWN]LkBBMLWNk@J_@@e@A{@Hw@Ds@?e@G_@GUIe@Cm@D{AJuBDo@@[JsAN_BVcCNyAJ_B|@FD?FaK?y@?_A@eAByB@kC@oC@iD@_BBwE@wE@gC?i@@}A?s@?I@IBKBGBGBCBE\\SFIDAFCFCDADABAFEHEDS@WBY?I@MBIf@SDCBEBG@I@IDcC?G?q@?M?i@C]Qq@?a@@Y@Y?E@C@G@O?M@U@mAp@oh@?Q@O?MAIB@F@@@N?H?B@@O?G^c@BCBCz@_ADEDE|@}@BC@ABA^c@ZJFBbA\\JEFB?CBMd@FRMDCDIj@mAL_@XkAR}@t@eDNs@Nu@H]BMb@yA"},{"key":"W3","mode":"walk","dist":2733.3,"dur":2188.4,"poly":"ujiyHbzYc@xACLI\\Ot@Or@u@dDS|@YjAM^k@lAEHEBSLe@GCL?BGCKDcA]GC[K_@b@C@A@CB}@|@EDUy@CEACCICIAGCEEBE?GAAA@@F@D?DCBD@FBHBH@BBDTx@DE|@}@BC@ABA^c@@GBUDW@EGCYeADCt@s@CGEKI[AEACLOd@e@Xa@DMCa@AWCc@k@oLBGo@sMB?@EJAFA@Ak@sL[eG?i@?O?m@@m@?G?K?M@INwEDuA?C?A?C?C@O@EBKDGAEAIAGAGBQFIDIBC????@A@APW?KF_DL@?E?Q?S?MN?D@B?@?A?C?EAO?IAOWBsBA??U?Q@y@?_ADiB?k@C?OAK?ECBUPkS@aA?IG?C?EAC?CAE?GAEMYC{@KQ@WCEAA?}AQQC_@KwAQKAWGGA[GD_ABs@Tc@VgD@OPFFBAKCS?Q@I@E@G\\cC"},{"key":"B4","mode":"bike","dist":2050.8,"dur":757.4,"poly":"ecjyHnxUJs@@K@IF[UGCCe@a@MOc@a@g@i@SQ{@w@y@{@OMGGIOBG?EBI@EBWFSDQ@A?A?C@E??BS@EAAAAECTiAJq@@SDYN{AHeADkA@MGUFKl@s@BCLOIWCGi@cBQo@COAKAMBADCTKAIk@gGe@cFAGRGRKj@c@\\U@?DC@I`@_@DCFGDEWeAEQAIg@mDG_@MqACU?I?W@[@]?Y@sABgD@e@?g@?M?}@@iACe@AKAGCWCe@?IAsA?}B@e@AcA?k@@qCEYKcA?OEgB?OE_D?O?QEG?AAm@?YAe@?I?C?CAU?O@E?AAm@AKAu@AM?M?ECMHo@Hq@Fe@LmA@EECAAGEwBwAg@[?GBaC?gB?Q"},{"key":"W4","mode":"walk","dist":2138.3,"dur":1711.1,"poly":"ynjyHp|PAkAA_AC_@@IAC?IAK@CEEK}@?MC@C@A?C??OC?C?E@E?CKGGQq@ABOPKTc@|@KLUL@ZA[@w@?A?CAg@CgBCGKk@Ga@?KEM[]i@_@AADQBK@CBBBD?ABGBI@AGIAG?I@UDU??CCCCAAGC^gENyA@I@OJq@L{@Ns@DYJa@N_@b@iAL]CCAAGGCECCL_@^qA@CBIBILYAEEoH?QAOEgDCcD?OAaAXc@Bq@F{@n@q@Ho@Aw@BGBQCKBq@b@{FBYBOKIBM@GJw@@C@GECA?CR}CgBDOCGEGG@GEEPw@e@u@e@DQIECGECE@EN{D}B_@SUK?FAD?D?D?DAD?D]GqGw@s@KG?g@IGAIBq@z@I^Cn@?P?N?BHjB?D"},{"key":"B5","mode":"bike","dist":7918.1,"dur":2852.3,"poly":"mmkyHrvMB`@?@Bt@@^FpA@l@FzBBz@?zAADMv@ALGj@Cn@Cb@EpA?D?D@T@FDNFPPv@@F@DE@CFDL^jAHZBRFh@Dl@Bb@Bh@@R?^?TEn@QvCANC^AJI~AC^W~DQhCGdAAPEn@AJG`AGt@CVAR?@Ed@ADGPCRI~@Ed@IHCTB@@?ER@@D@G\\QdA[`BCNCLKJGd@Il@AJAD?DQpBBHALAJEVALKr@YpCQpAAPIn@CTARANIvAIlAStCAZAJ?HCt@?PAVAp@AdBA|A?HIxKH`JL|CD`@Df@BZ@\\@j@@p@Gt@?HApB?z@A|@?z@?rAAfK?p@A\\?hA?HAh@?P?T?J?RAdFAnD?hBM?E?K?e@?KBQBMBOBQDMDe@Lm@Tg@TWLq@VOD[BA?a@DcANE@G@C?ID@LDf@?@DB@B@L?BAHBRLp@@BHF@H@DAR?BNZNl@Lb@FLDDNPTZFNDJFVDd@?PBR@RBH@JF`@QPGJEHGPEJCLENAJGR[lBALAFEl@?R?HAN?R?V@Z@V@T?JD`@@NBN@NHb@H`@BHBJBLVn@MXg@dB[fAa@rA]pAIVMTEPSn@Sn@Md@}@lCWn@GHCDCFEF??KPCFEFYd@OZGJkArBIJIPYb@CDc@j@EFW`@o@bACDKNEBMLQJ_Ad@MFc@VIBKBKDE@GDGDCDoAvACBEDABWV?@A?CBq@~@CBEHTt@T|@Ln@DXF^@FD`@B\\IDGDGFSPONONMLSVMNWXBFBF@DFNZdAPj@~@tCFPDPDL?B`@vAHZDFRv@DJm@n@}@z@_@\\IHu@r@SRi@h@BLBFEBABa@\\g@f@A@ED@Bj@hBBH@F?B?FA?E@uAxASRIJED_@`@IHCBCBEFA@ST}@bAm@p@EDEBQRSTMLaAhAA@EFYXaBbBCBCBCDFPd@vA`@hAHRDP@@`@nAt@xBBFFN@DFJFN@B@DBD@HBJ@HBPP`B@J@LRlBJdAD`@BTBL@HD^@FNvA@HN|A@H@N@N@DPrBP`BFf@JlA@L@FBTDd@BTPpBHn@LnAT|BBP@J?@BXBRTdCLrABP@J?FDXBRRjBJbABRB`@\\`ER~BBR[B_BJaAF{@FWBO@wBPK@C?E@@`@H|C@N?J@LAL?~@@T@`@?L@XDxB@v@@VBLN|ABZFf@Fn@J~@BLBR@TDXBT@NHr@?FNrAKDaBp@KD@BZ~CBL?FDXB\\@@?F@D?DP`BVtBBVBRNzABRNrA@HPdBBP?D`@vD@NOH]RoBbAGDm@ZID?@A@CBEJABADCFCFABABEDIHA@EBKFm@^]Tm@\\OJeAh@BHZ`BXrAEBC@Mo@"}],"arrive":{"2":[{"key":"B1","mode":"bike","dist":3447.3,"dur":1137.4},{"key":"W1","mode":"walk","dist":158.1,"dur":126.5}],"3":[{"key":"W1","mode":"walk","dist":1286.3,"dur":1029}],"4":[{"key":"W1","mode":"walk","dist":601.3,"dur":481.2},{"key":"B2","mode":"bike","dist":3795.1,"dur":1283.2},{"key":"W2","mode":"walk","dist":291.2,"dur":235.2}],"5":[{"key":"W2","mode":"walk","dist":291.2,"dur":235.2},{"key":"B3","mode":"bike","dist":1702.7,"dur":671.2},{"key":"B3","mode":"bike","dist":2324.6,"dur":802.4},{"key":"W3","mode":"walk","dist":513.3,"dur":412.4}],"6":[{"key":"W3","mode":"walk","dist":1266.1,"dur":1012.9}],"7":[{"key":"W3","mode":"walk","dist":724,"dur":579.3}],"8":[{"key":"W3","mode":"walk","dist":229.9,"dur":183.8},{"key":"B4","mode":"bike","dist":2050.8,"dur":757.4},{"key":"W4","mode":"walk","dist":242.1,"dur":193.7}],"9":[{"key":"W4","mode":"walk","dist":1318.9,"dur":1055.4}],"10":[{"key":"W4","mode":"walk","dist":577.3,"dur":462},{"key":"B5","mode":"bike","dist":7918.1,"dur":2852.3}]}};
+
+const TYPES = {
+  base:{c:'#212529',t:'Alojamiento'}, market:{c:'#e8590c',t:'Mercado'}, park:{c:'#2b8a3e',t:'Parque y mirador'},
+  royal:{c:'#7048e8',t:'Realeza'}, monument:{c:'#a61e4d',t:'Monumento'}, river:{c:'#0c8599',t:'Río Támesis'}, food:{c:'#f08c00',t:'Comida'}
+};
+
+const STOPS = [
+ {n:1,name:'Bell House Hostel',type:'base',lat:51.52219,lng:-0.165682,plan:'09:30',dep:'09:30',visit:0,
+  addr:'91 Bell Street, London NW1 6TL',
+  what:'Salida. La estación Santander Cycles «Bell Street, Marylebone» está prácticamente en la puerta (unos 60 m). Comprad el Day Pass en el terminal o en la app antes de sacar las bicis y ajustad el sillín.',
+  dockOut:'bell'},
+ {n:2,name:'Camden Market',type:'market',lat:51.5413,lng:-0.1466,plan:'10:00',dep:'10:55',visit:55,wiki:'Camden_Market',
+  addr:'Camden Lock Place, London NW1 8AF',
+  what:'Camden Lock junto al Regent\'s Canal, Stables Market (tiendas vintage en las antiguas cuadras) y Hawley Wharf. La mayoría de puestos abren a las 10:00. Ojo: los food halls de Hawley Wharf abren a las 11:30, así que a esta hora habrá poca comida caliente; guardad el hambre para Borough.',
+  dockIn:'camden', next:'A pie (17 min) por el puente de Regent\'s Park Road hasta Primrose Hill. No hace falta coger bici.'},
+ {n:3,name:'Primrose Hill',type:'park',lat:51.53955,lng:-0.16056,plan:'11:15',dep:'11:30',visit:15,wiki:'Primrose_Hill',
+  addr:'Primrose Hill, Prince Albert Road, London NW1 (cima del parque)',
+  what:'Subid andando hasta la cima: una de las mejores panorámicas gratuitas del skyline de Londres. Buen sitio para foto de grupo. Primrose Hill es un Royal Park: en bici solo por rutas señalizadas, así que todo este tramo es a pie.',
+  dockOut:'primrose'},
+ {n:4,name:'Hyde Park · Italian Gardens',type:'park',lat:51.5103,lng:-0.17556,plan:'12:00',dep:'12:20',visit:15,wiki:'Hyde_Park,_London',
+  addr:'Italian Gardens, Kensington Gardens (Marlborough Gate), London W2',
+  what:'Dejad las bicis en Bayswater Road y entrad a pie a los Italian Gardens (fuentes, cabecera del lago Long Water; técnicamente están en Kensington Gardens, donde la bici solo va por rutas concretas). Después volved a la estación: el siguiente tramo en bici cruza Hyde Park por el puente del Serpentine y el carril bici del sur del parque hasta Hyde Park Corner y Constitution Hill.',
+  dockIn:'hyde', dockOut:'hyde',
+  extra:'Del 19 nov 2026 al 3 ene 2027 está montado Winter Wonderland en el lado este de Hyde Park: espera mucha gente cerca de Hyde Park Corner y respeta los desvíos señalizados.'},
+ {n:5,name:'Buckingham Palace',type:'royal',lat:51.50186,lng:-0.14065,plan:'13:00',dep:'13:20',visit:20,wiki:'Buckingham_Palace',
+  addr:'Buckingham Palace, London SW1A 1AA',
+  what:'Fachada del palacio, verjas y Victoria Memorial (la gran estatua dorada delante). Foto clásica mirando hacia The Mall. Dejad las bicis en Buckingham Gate: desde aquí hasta el London Eye se va a pie por Birdcage Walk / St James\'s Park.',
+  dockIn:'buck', next:'A pie (17 min) por Birdcage Walk hasta Parliament Square.'},
+ {n:6,name:'Big Ben y Westminster',type:'monument',lat:51.5006,lng:-0.126,plan:'13:40',dep:'14:20',visit:40,wiki:'Palace_of_Westminster',
+  addr:'Parliament Square, London SW1A 0AA',
+  what:'Big Ben (Elizabeth Tower), el Parlamento y la fachada de Westminster Abbey desde Parliament Square. Cruzad Westminster Bridge a pie: a mitad del puente sale la foto del Big Ben con el río.',
+  next:'Cruzar Westminster Bridge a pie (10 min).'},
+ {n:7,name:'London Eye y South Bank',type:'river',lat:51.5032,lng:-0.11962,plan:'14:30',dep:'14:55',visit:25,wiki:'London_Eye',
+  addr:'Riverside Building, County Hall, London SE1 7PB',
+  what:'Paseo por el Queen\'s Walk (South Bank) y Jubilee Gardens; las mejores fotos del Parlamento son desde esta orilla. El paseo junto al río es peatonal y va lleno: id a pie y coged las bicis en Chicheley Street.',
+  dockOut:'eye'},
+ {n:8,name:'Borough Market',type:'food',lat:51.5055,lng:-0.0907,plan:'15:15',dep:'16:00',visit:45,wiki:'Borough_Market',
+  addr:'8 Southwark Street, London SE1 1TL',
+  what:'Parada para comer (presupuesto 12–18 £ por persona). La zona de street food es Borough Market Kitchen. El sábado abre de 9:00 a 17:00 y por la tarde suele estar muy lleno: id directos a comer y luego dad una vuelta. Dentro del mercado, siempre a pie.',
+  dockIn:'borough', next:'A pie (18 min) por la orilla del Támesis hasta Tower Bridge.'},
+ {n:9,name:'Tower Bridge',type:'river',lat:51.50552,lng:-0.07536,plan:'16:15',dep:'16:40',visit:25,wiki:'Tower_Bridge',
+  addr:'Tower Bridge Road, London SE1 2UP',
+  what:'Cruzad el puente andando y bajad junto a la Torre de Londres (exterior). Hoy el sol se pone a las 15:56 y es de noche hacia las 16:36: el puente iluminado da muy buena foto. Las bicis se recogen en Tower Gardens, al norte del puente.',
+  dockOut:'tower'},
+ {n:10,name:'Regreso · Bell House Hostel',type:'base',lat:51.52219,lng:-0.165682,plan:'17:00–18:00',dep:'',visit:0,
+  addr:'91 Bell Street, London NW1 6TL',
+  what:'Vuelta de unos 48 min en bici, ya de noche. Las bicis llevan luces automáticas; llevad algo claro o reflectante. El Day Pass cubre trayectos de hasta 60 min: si os retrasáis, anclad en cualquier estación del camino y sacad otra.',
+  dockIn:'bell'}
+];
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const km = m => m >= 1000 ? (m/1000).toFixed(1).replace('.', ',') + ' km' : Math.round(m/10)*10 + ' m';
+const mins = s => { const m = Math.round(s/60); return m >= 60 ? Math.floor(m/60) + ' h ' + String(m%60).padStart(2,'0') + ' min' : m + ' min'; };
+const toMin = t => { const [h,m] = t.split(':').map(Number); return h*60+m; };
+const fmt = m => String(Math.floor(m/60)).padStart(2,'0') + ':' + String(Math.round(m%60)).padStart(2,'0');
+function decode(str){ let i=0,lat=0,lng=0,out=[]; while(i<str.length){ for(const k of [0,1]){ let b,sh=0,r=0; do{ b=str.charCodeAt(i++)-63; r|=(b&31)<<sh; sh+=5; }while(b>=32); const d=(r&1)?~(r>>1):(r>>1); if(k===0) lat+=d; else lng+=d; } out.push([lat/1e5,lng/1e5]); } return out; }
+const store = { get(k,d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} } };
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('show'),2600); }
+const gmaps = (lat,lng,mode) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=${mode}`;
+
+// ---------- derived numbers (all from OSRM results embedded above) ----------
+const bikeM = R.segments.filter(s=>s.mode==='bike').reduce((a,s)=>a+s.dist,0);
+const walkM = R.segments.filter(s=>s.mode==='walk').reduce((a,s)=>a+s.dist,0);
+const bikeS = R.segments.filter(s=>s.mode==='bike').reduce((a,s)=>a+s.dur,0);
+const walkS = R.segments.filter(s=>s.mode==='walk').reduce((a,s)=>a+s.dur,0);
+const DOCK_OVERHEAD = 4; // min to hire + dock per bike ride (our assumption)
+STOPS.forEach((s,i)=>{
+  const parts = R.arrive[s.n] || [];
+  s.parts = parts; s.dist = parts.reduce((a,p)=>a+p.dist,0);
+  s.travel = parts.reduce((a,p)=>a+p.dur,0)/60 + parts.filter(p=>p.mode==='bike').length*DOCK_OVERHEAD;
+  if(i>0) s.est = toMin(STOPS[i-1].dep) + s.travel;
+});
+const endEst = STOPS[9].est;
+$('#stats').innerHTML = [
+  ['En bici', km(bikeM)], ['Pedaleando', '≈ ' + mins(bikeS)], ['A pie', km(walkM)], ['Excursión', '09:30–' + fmt(endEst) + ' (≈ ' + mins((endEst-570)*60) + ')']
+].map(([a,b])=>`<span>${a} <strong>${b}</strong></span>`).join('');
+
+// ---------- map ----------
+const map = L.map('map', {zoomControl:false}).setView([51.515,-0.13], 13);
+const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'});
+const cyc = L.tileLayer('https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', {maxZoom:19, subdomains:'abc', attribution:'CyclOSM · © OpenStreetMap'});
+osm.addTo(map);
+L.control.layers({'Mapa estándar':osm, 'Mapa ciclista (carriles bici)':cyc}, null, {position:'topright'}).addTo(map);
+L.control.scale({imperial:false, position:'bottomright'}).addTo(map);
+
+const all = [];
+R.segments.forEach(s => {
+  const pts = decode(s.poly); all.push(...pts);
+  if(s.mode==='bike'){
+    L.polyline(pts,{color:'#fff',weight:9,opacity:.9}).addTo(map);
+    L.polyline(pts,{color:'#E30613',weight:5,opacity:.95}).addTo(map).bindTooltip(`En bici · ${km(s.dist)} · ≈ ${mins(s.dur)}`,{sticky:true});
+  } else {
+    L.polyline(pts,{color:'#364fc7',weight:4,opacity:.9,dashArray:'2 8',lineCap:'round'}).addTo(map).bindTooltip(`A pie · ${km(s.dist)} · ≈ ${mins(s.dur)}`,{sticky:true});
+  }
+});
+const bounds = L.latLngBounds(all);
+const fit = () => { const desk = innerWidth >= 900; map.fitBounds(bounds, {paddingTopLeft: desk ? [420,90] : [20,90], paddingBottomRight: desk ? [20,20] : [20,200]}); };
+fit();
+
+Object.entries(R.docks).forEach(([k,d]) => {
+  L.marker([d.lat,d.lng],{icon:L.divIcon({className:'',html:'<div class="dk">S</div>',iconSize:[20,20],iconAnchor:[10,10]}),zIndexOffset:-100})
+   .addTo(map).on('click',()=>openDock(k));
+});
+
+let done = store.get('ldn-done', []);
+const markers = {};
+function drawMarkers(){
+  const nx = nextStop();
+  STOPS.forEach(s=>{
+    if(s.n===10) return; // same place as 1
+    const cls = 'mk' + (done.includes(s.n)?' done':'') + (nx && nx.n===s.n?' next':'');
+    const label = s.n===1 ? '1·10' : s.n;
+    const icon = L.divIcon({className:'',html:`<div class="${cls}" style="background:${TYPES[s.type].c}"><span style="${s.n===1?'font-size:10px':''}">${label}</span></div>`,iconSize:[34,34],iconAnchor:[17,34]});
+    if(markers[s.n]) markers[s.n].setIcon(icon);
+    else markers[s.n] = L.marker([s.lat,s.lng],{icon,zIndexOffset:500,title:s.name,keyboard:true}).addTo(map).on('click',()=>openStop(s.n===1 && done.includes(1) ? 10 : s.n));
+  });
+}
+
+// ---------- itinerary ----------
+function nextStop(){ return STOPS.find(s=>!done.includes(s.n)); }
+function legSummary(s){
+  const b = s.parts.filter(p=>p.mode==='bike').reduce((a,p)=>a+p.dist,0);
+  const w = s.parts.filter(p=>p.mode==='walk').reduce((a,p)=>a+p.dist,0);
+  return {b,w};
+}
+function renderList(){
+  const out = [];
+  STOPS.forEach(s=>{
+    if(s.n>1){
+      const {b,w} = legSummary(s);
+      out.push(`<div class="legrow"><span class="bar${b?'':' w'}"></span><span>${b?'Bici '+km(b):''}${b&&w?' + ':''}${w?'a pie '+km(w):''} · ≈ ${Math.round(s.travel)} min</span></div>`);
+    }
+    const ty = TYPES[s.type];
+    out.push(`<button class="stop${done.includes(s.n)?' done':''}" data-n="${s.n}">
+      <span class="pin" style="background:${ty.c}">${s.n}</span>
+      <span><h3>${esc(s.name)}</h3><span class="meta">${ty.t}${s.visit?' · visita '+s.visit+' min':''}</span></span>
+      <span class="t"><b>${s.plan}</b><span>${s.est!=null?'estimado '+fmt(s.est):'salida'}</span></span></button>`);
+  });
+  out.push(`<div class="info"><h3>Santander Cycles hoy</h3><ul>
+    <li><b>Day Pass 3,50 £</b> por persona: viajes ilimitados de hasta <b>60 min</b> durante 24 h. Si un trayecto pasa de 60 min, se cobra extra: anclad y volved a sacar.</li>
+    <li>Viaje suelto sin pase: 1,65 £ por cada 30 min. Las e-bikes tienen recargo.</li>
+    <li>Hay que tener 18+ para alquilar. Pago con tarjeta en el terminal o con la app «Santander Cycles».</li>
+    <li>No he podido verificar cuántas bicis se pueden sacar con una sola tarjeta: lo más seguro es que cada uno compre su pase.</li>
+    <li>Las bicis llevan luces que se encienden solas al pedalear. No llevan candado: en cada visita hay que anclarlas en una estación (marcadas con <b style="color:#E30613">S</b> en el mapa).</li></ul></div>
+  <div class="info warn"><h3>Normas y avisos</h3><ul>
+    <li>En los Royal Parks (Hyde Park, Kensington Gardens, Regent's Park, Primrose Hill, St James's Park) solo se circula en bici por rutas señalizadas, y el peatón tiene prioridad. Por eso Primrose Hill, Italian Gardens y St James's Park van a pie.</li>
+    <li>South Bank (Queen's Walk), el interior de Borough Market y la orilla hasta Tower Bridge: a pie.</li>
+    <li>Atardecer 15:56 · de noche hacia las 16:36. El regreso es nocturno.</li>
+    <li>Winter Wonderland está abierto en Hyde Park (19 nov 2026–3 ene 2027): más gente en el lado este.</li>
+    <li>Los horarios «estimados» suman los tiempos del motor de rutas + ${DOCK_OVERHEAD} min por alquiler/anclaje. Son aproximados; los semáforos y el tráfico pueden alargarlos.</li></ul></div>
+  <div class="info"><h3>Leyenda</h3><ul style="list-style:none;padding:0">
+    <li><span class="dot" style="display:inline-block"></span> Tramo en bici (rojo continuo)</li>
+    <li><span class="dot w" style="display:inline-block"></span> Tramo a pie (azul discontinuo)</li>
+    ${Object.values(TYPES).map(t=>`<li><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${t.c}"></span> ${t.t}</li>`).join('')}</ul>
+    <button class="btn alt" id="reset" style="margin-top:10px;width:100%">Reiniciar paradas completadas</button></div>
+  <p class="src">Rutas: OSRM (perfiles bici y a pie de routing.openstreetmap.de, datos OpenStreetMap), calculadas el 28/11/2026. Estaciones: TfL BikePoint API. Fotos: Wikipedia/Wikimedia Commons.</p>`);
+  $('#list').innerHTML = out.join('');
+  const nx = nextStop();
+  $('#nextName').textContent = nx ? nx.name : '¡Ruta completada!';
+  $('#nextLbl').textContent = nx ? (nx.n===1?'Punto de salida':'Siguiente parada · ' + nx.plan) : 'Buen trabajo';
+  $('#btnNext').style.display = nx ? '' : 'none';
+  $('#progBar').style.width = (done.length/STOPS.length*100) + '%';
+}
+$('#list').addEventListener('click', e=>{
+  if(e.target.id==='reset'){ done=[]; store.set('ldn-done',done); renderList(); drawMarkers(); toast('Paradas reiniciadas'); return; }
+  const b = e.target.closest('.stop'); if(b) openStop(+b.dataset.n);
+});
+
+// ---------- cards ----------
+const photoCache = {};
+async function loadPhoto(s, el){
+  if(!s.wiki){ return; }
+  try{
+    if(!photoCache[s.wiki]){
+      const r = await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(s.wiki));
+      if(!r.ok) throw 0; const j = await r.json();
+      photoCache[s.wiki] = (j.thumbnail && j.thumbnail.source) || '';
+    }
+    const src = photoCache[s.wiki]; if(!src || !el.isConnected) return;
+    const img = new Image(); img.alt = s.name; img.src = src.replace(/\/\d+px-/, '/640px-');
+    img.onerror = () => { img.src = src; };
+    img.onload = () => { el.prepend(img); el.insertAdjacentHTML('beforeend','<span class="credit">Wikipedia</span>'); };
+  }catch(e){ /* sin conexión: queda el fondo de color */ }
+}
+function dockHTML(k, verb){
+  const d = R.docks[k];
+  return `<div class="dock">${verb}: <b>${esc(d.name)}</b> · ${d.docks} anclajes${d.alt?`<br><small>Si está llena/vacía: ${esc(d.alt)}</small>`:''}
+    <div id="live-${k}" style="font-size:12px;color:#5b6474;margin-top:4px">Consultando bicis disponibles…</div>
+    <a class="btn alt" style="margin-top:8px" href="${gmaps(d.lat,d.lng,'walking')}" target="_blank" rel="noopener">Ir a la estación</a></div>`;
+}
+async function live(k){
+  const el = document.getElementById('live-'+k); if(!el) return;
+  try{
+    const r = await fetch('https://api.tfl.gov.uk/BikePoint/' + R.docks[k].id); if(!r.ok) throw 0;
+    const j = await r.json(); const p = {}; (j.additionalProperties||[]).forEach(a=>p[a.key]=a.value);
+    el.textContent = `Ahora: ${p.NbStandardBikes ?? p.NbBikes} bicis normales, ${p.NbEBikes ?? 0} e-bikes, ${p.NbEmptyDocks} huecos libres (TfL en directo).`;
+  }catch(e){ el.textContent = 'Sin datos en directo: mira la disponibilidad en la app Santander Cycles.'; }
+}
+function openStop(n){
+  const s = STOPS.find(x=>x.n===n), ty = TYPES[s.type], card = $('#card');
+  const isDone = done.includes(n);
+  const how = s.parts.map(p=>`<div><span class="dot${p.mode==='walk'?' w':''}"></span>${p.mode==='bike'?'En bici':'A pie'} ${km(p.dist)} · ≈ ${mins(p.dur)}</div>`).join('');
+  const navMode = s.parts.some(p=>p.mode==='bike') ? 'bicycling' : 'walking';
+  card.style.setProperty('--c', ty.c);
+  card.innerHTML = `
+    <div class="photo" id="ph"><span class="num">${n}</span><button class="x" id="cx" aria-label="Cerrar">×</button></div>
+    <div class="cb">
+      <span class="tag">${ty.t}</span>
+      <h2>${esc(s.name)}</h2>
+      <div class="addr">${esc(s.addr)}</div>
+      <div class="grid">
+        <div><small>Llegada prevista</small><b>${s.plan}</b></div>
+        <div><small>${s.n===1?'Salida':'Estimada por ruta'}</small><b>${s.est!=null?fmt(s.est):s.dep}</b></div>
+        <div><small>${s.visit?'Visita':'Distancia'}</small><b>${s.visit?s.visit+' min':(s.dist?km(s.dist):'—')}</b></div>
+      </div>
+      ${s.parts.length?`<div class="how"><b>Desde la parada anterior: ${km(s.dist)}</b>${how}</div>`:''}
+      <p>${esc(s.what)}</p>
+      ${s.extra?`<p class="how" style="background:#fff4e6">${esc(s.extra)}</p>`:''}
+      ${s.next?`<p class="addr"><b>Siguiente tramo:</b> ${esc(s.next)}</p>`:''}
+      ${s.dockIn?dockHTML(s.dockIn, s.dockOut===s.dockIn?'Anclar y volver a sacar en':'Anclar bicis en'):''}
+      ${s.dockOut && s.dockOut!==s.dockIn?dockHTML(s.dockOut,'Coger bicis en'):''}
+      <div class="btns">
+        <a class="btn" href="${gmaps(s.lat,s.lng,navMode)}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 11 21 3l-8 18-2-8z"/></svg>Google Maps</a>
+        <button class="btn ${isDone?'alt':'ok'}" id="cdone">${isDone?'Desmarcar':'Marcar como hecha'}</button>
+      </div>
+    </div>`;
+  card.classList.add('show');
+  $('#cx').onclick = closeCard;
+  $('#cdone').onclick = () => { toggleDone(n); openStop(n); };
+  loadPhoto(s, $('#ph'));
+  [s.dockIn, s.dockOut].filter((v,i,a)=>v && a.indexOf(v)===i).forEach(live);
+  map.flyTo([s.lat,s.lng], Math.max(map.getZoom(), 15), {duration:.6});
+  $('#sheet').classList.remove('open');
+}
+function openDock(k){
+  const d = R.docks[k], card = $('#card');
+  card.style.setProperty('--c', '#E30613');
+  card.innerHTML = `<div class="photo" style="height:90px"><span class="num">S</span><button class="x" id="cx" aria-label="Cerrar">×</button></div>
+    <div class="cb"><span class="tag">Estación Santander Cycles</span><h2>${esc(d.name)}</h2>
+    ${dockHTML(k,'Estación')}</div>`;
+  card.classList.add('show'); $('#cx').onclick = closeCard; live(k);
+}
+function closeCard(){ $('#card').classList.remove('show'); }
+function toggleDone(n){
+  done = done.includes(n) ? done.filter(x=>x!==n) : [...done, n];
+  store.set('ldn-done', done); renderList(); drawMarkers();
+  if(done.includes(n)){ const nx = nextStop(); toast(nx ? 'Siguiente: ' + nx.name : '¡Ruta completada!'); }
+}
+
+// ---------- buttons ----------
+$('#grab').onclick = () => $('#sheet').classList.toggle('open');
+$('#btnFit').onclick = () => { closeCard(); fit(); };
+$('#btnNext').onclick = () => {
+  const s = nextStop(); if(!s) return;
+  const bike = s.parts.some(p=>p.mode==='bike');
+  // for a bike leg, navigate to the drop-off station; otherwise straight to the place
+  const target = bike && s.dockIn ? R.docks[s.dockIn] : s;
+  window.location.href = gmaps(target.lat, target.lng, bike ? 'bicycling' : 'walking');
+};
+let meMarker, meCircle, watchId;
+$('#btnLoc').onclick = () => {
+  if(!('geolocation' in navigator)){ toast('Este navegador no da la ubicación'); return; }
+  if(meMarker){ map.flyTo(meMarker.getLatLng(), 16); return; }
+  toast('Buscando tu ubicación…');
+  watchId = navigator.geolocation.watchPosition(p => {
+    const ll = [p.coords.latitude, p.coords.longitude];
+    if(!meMarker){
+      meMarker = L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[16,16],iconAnchor:[8,8]}),zIndexOffset:1000}).addTo(map);
+      meCircle = L.circle(ll,{radius:p.coords.accuracy,color:'#228be6',weight:1,fillOpacity:.08}).addTo(map);
+      map.flyTo(ll, 16); $('#btnLoc').classList.add('on');
+    } else { meMarker.setLatLng(ll); meCircle.setLatLng(ll).setRadius(p.coords.accuracy); }
+  }, err => toast(err.code===1 ? 'Permiso de ubicación denegado: actívalo en Ajustes > Safari' : 'No se pudo obtener la ubicación'), {enableHighAccuracy:true, maximumAge:5000, timeout:15000});
+};
+map.on('click', closeCard);
+
+renderList(); drawMarkers();
+}
+</script>
+</body>
+</html>
