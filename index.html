@@ -36,9 +36,12 @@ button{font:inherit;cursor:pointer}
 .fab svg{width:22px;height:22px}
 /* bottom sheet */
 .sheet{position:fixed;z-index:600;left:0;right:0;bottom:0;background:var(--bg);border-radius:20px 20px 0 0;box-shadow:0 -6px 24px #0002;
- display:flex;flex-direction:column;max-height:calc(100% - var(--sa-top) - 70px);height:var(--h,190px);transition:height .25s ease;padding-bottom:var(--sa-bot)}
-.sheet.open{--h:72vh}
-.grab{border:0;background:none;width:100%;padding:8px 0 2px;display:grid;place-items:center}
+ display:flex;flex-direction:column;max-height:calc(100% - var(--sa-top) - 70px);height:calc(190px + var(--sa-bot));transition:height .25s ease;padding-bottom:var(--sa-bot);touch-action:none}
+.sheet.open{height:75vh;height:75dvh}
+.sheet .list{touch-action:pan-y}
+.more{border:0;background:#eef0f4;color:var(--ink);border-radius:10px;padding:6px 12px;font-weight:600;font-size:13px;margin:0 auto 6px;display:flex;gap:6px;align-items:center;min-height:36px}
+.sheet.open .more .up{transform:rotate(180deg)}
+.grab{border:0;background:none;width:100%;padding:10px 0 6px;display:grid;place-items:center}
 .grab i{width:42px;height:5px;border-radius:3px;background:#cfd3db}
 .next{display:flex;gap:10px;align-items:center;padding:4px 14px 10px;border-bottom:1px solid var(--line)}
 .next .lbl{font-size:12px;color:var(--muted)}
@@ -109,7 +112,7 @@ button{font:inherit;cursor:pointer}
 .toast.show{opacity:1}
 @media(min-width:900px){
  .sheet{left:10px;right:auto;top:calc(var(--sa-top) + 92px);bottom:10px;width:390px;height:auto!important;max-height:none;border-radius:18px}
- .grab{display:none}
+ .grab,.more{display:none!important}
  .card{left:410px;right:auto;width:400px;bottom:10px;border-radius:18px;max-height:calc(100% - 110px)}
  .card.show{transform:none}.card:not(.show){transform:translateY(120%)}
 }
@@ -140,6 +143,7 @@ button{font:inherit;cursor:pointer}
     <button class="go" id="btnNext"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 11 21 3l-8 18-2-8z"/></svg>Ir</button>
   </div>
   <div class="prog"><i id="progBar"></i></div>
+  <button class="more" id="more"><span id="moreTxt">Ver itinerario completo</span><span class="up">▲</span></button>
   <div class="list" id="list"></div>
 </section>
 
@@ -384,7 +388,7 @@ function openStop(n){
   loadPhoto(s, $('#ph'));
   [s.dockIn, s.dockOut].filter((v,i,a)=>v && a.indexOf(v)===i).forEach(live);
   map.flyTo([s.lat,s.lng], Math.max(map.getZoom(), 15), {duration:.6});
-  $('#sheet').classList.remove('open');
+  setSheet(false);
 }
 function openDock(k){
   const d = R.docks[k], card = $('#card');
@@ -402,7 +406,15 @@ function toggleDone(n){
 }
 
 // ---------- buttons ----------
-$('#grab').onclick = () => $('#sheet').classList.toggle('open');
+const sheet = $('#sheet');
+function setSheet(open){ sheet.classList.toggle('open', open); $('#moreTxt').textContent = open ? 'Ocultar itinerario' : 'Ver itinerario completo'; if(!open) $('#list').scrollTop = 0; }
+$('#grab').onclick = () => setSheet(!sheet.classList.contains('open'));
+$('#more').onclick = () => setSheet(!sheet.classList.contains('open'));
+document.querySelector('.next > div').onclick = () => setSheet(!sheet.classList.contains('open'));
+let y0 = null;
+sheet.addEventListener('touchstart', e => { if(e.target.closest('.list') && sheet.classList.contains('open') && $('#list').scrollTop > 0) { y0 = null; return; } y0 = e.touches[0].clientY; }, {passive:true});
+sheet.addEventListener('touchend', e => { if(y0 == null) return; const dy = e.changedTouches[0].clientY - y0; y0 = null;
+  if(dy < -30) setSheet(true); else if(dy > 30) setSheet(false); }, {passive:true});
 $('#btnFit').onclick = () => { closeCard(); fit(); };
 $('#btnNext').onclick = () => {
   const s = nextStop(); if(!s) return;
